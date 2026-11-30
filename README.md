@@ -33,7 +33,7 @@ Memories survive process restarts and are queryable in milliseconds using cosine
 
 ---
 
-## What works (M1 + M2 + M3 + M4)
+## What works (M1 + M2 + M3 + M4 + M5)
 
 The package is installable via `pip install -e ".[dev]"` and the core memory operations are fully functional.
 
@@ -75,6 +75,37 @@ The package is installable via `pip install -e ".[dev]"` and the core memory ope
 - **`recall serve`** — CLI command to start the server via uvicorn (`--host`, `--port`, `--reload`).
 - **REST tests** — `tests/test_server.py` covers all endpoints using `httpx.AsyncClient` with ASGI transport (no live server needed).
 - **`examples/api.sh`** — curl cheatsheet for every endpoint.
+
+**M5 — Claude agent example**
+
+- **`examples/agent_loop.py`** — a ~80-line self-contained REPL demonstrating the full recall loop with Claude (`claude-sonnet-4-6`).
+  - **RECALL POINT 1**: `recall.search(user_input, top_k=3)` retrieves relevant memories before each LLM call.
+  - **RECALL POINT 2**: top memories are injected as a numbered list in the system prompt; Claude streams the reply.
+  - **RECALL POINT 3**: `recall.store(full_reply, metadata={"role": "assistant"})` persists the assistant response (not the user message); the role tag keeps retrieval clean and enables downstream filtering.
+- Memories survive process restarts — context accumulates across sessions automatically.
+- Requires `ANTHROPIC_API_KEY`; optionally `OPENAI_API_KEY` for richer embeddings (falls back to TF-IDF).
+- `anthropic>=0.28.0` added as a runtime dependency.
+
+---
+
+## Agent Loop Example
+
+```bash
+export ANTHROPIC_API_KEY=sk-ant-...
+python examples/agent_loop.py
+```
+
+```
+Agent Recall REPL  (type 'quit' or 'exit' to stop)
+
+You: My favourite language is Python
+Assistant: Great choice! Python is known for its readability and versatility...
+
+You: What's my favourite language?
+Assistant: Based on our previous conversation, your favourite language is Python!
+```
+
+The agent injects the top-3 most relevant past memories into every system prompt, so Claude always has context from previous sessions.
 
 ---
 
@@ -184,7 +215,8 @@ tests/
 └── test_server.py        # REST server tests for M4 (httpx ASGI transport)
 
 examples/
-└── api.sh                # curl cheatsheet for every REST endpoint (M4)
+├── api.sh                # curl cheatsheet for every REST endpoint (M4)
+└── agent_loop.py         # interactive REPL with full recall loop   (M5)
 ```
 
 Storage: a single `memories.db` SQLite file in the working directory. Each row holds the raw text, a JSON blob for optional metadata, and the embedding vector serialised as a binary blob. At query time, all vectors are loaded into NumPy and ranked by cosine similarity; no approximate-nearest-neighbour index is required at the scale this library targets.
@@ -223,7 +255,7 @@ pip install -e ".[dev]"
 | M2        | SQLite storage + embedding backends      | Done    |
 | M3        | Click CLI                                | Done    |
 | M4        | FastAPI REST server                      | Done    |
-| M5        | Claude agent example                     | Planned |
+| M5        | Claude agent example                     | Done    |
 | M6        | Benchmarks + packaging                   | Planned |
 
 ---
