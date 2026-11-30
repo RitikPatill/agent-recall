@@ -117,3 +117,13 @@ def wipe(confirm: bool) -> None:
     count = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
     core.wipe()
     click.echo(f"Wiped {count} memory/memories.")
+
+
+@cli.command()
+@click.option("--host", default="127.0.0.1", show_default=True)
+@click.option("--port", default=8000, show_default=True)
+@click.option("--reload", is_flag=True, default=False, help="Auto-reload on code changes.")
+def serve(host: str, port: int, reload: bool) -> None:
+    """Start the FastAPI REST server."""
+    import uvicorn
+    uvicorn.run("agent_recall.server:app", host=host, port=port, reload=reload)

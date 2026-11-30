@@ -33,7 +33,7 @@ Memories survive process restarts and are queryable in milliseconds using cosine
 
 ---
 
-## What works (M1 + M2 + M3)
+## What works (M1 + M2 + M3 + M4)
 
 The package is installable via `pip install -e ".[dev]"` and the core memory operations are fully functional.
 
@@ -63,6 +63,18 @@ The package is installable via `pip install -e ".[dev]"` and the core memory ope
 - **`recall wipe --confirm`** — wipes all memories; `--confirm` flag is required (Click rejects the command without it).
 - **`rich`** added as a pinned runtime dependency (`>=13.7.0`).
 - **CLI tests** — `tests/test_cli.py` covers all five commands using `click.testing.CliRunner` with the offline TF-IDF backend.
+
+**M4 — FastAPI REST server**
+
+- **FastAPI app** — `server.py` implements all four core operations as REST endpoints with Pydantic request/response models.
+- **`GET /health`** — returns `{"status": "ok", "version": "..."}`.
+- **`POST /store`** — accepts `{"text": "...", "metadata": {...}}`, returns `{"id": "..."}`.
+- **`GET /search?q=...&k=5`** — returns ranked results with `id`, `text`, `metadata`, `score`; 422 if `q` is absent.
+- **`DELETE /forget/{id}`** — idempotent hard-delete; always 200.
+- **`DELETE /wipe`** — wipes all memories; returns `{"deleted": <count>}`.
+- **`recall serve`** — CLI command to start the server via uvicorn (`--host`, `--port`, `--reload`).
+- **REST tests** — `tests/test_server.py` covers all endpoints using `httpx.AsyncClient` with ASGI transport (no live server needed).
+- **`examples/api.sh`** — curl cheatsheet for every endpoint.
 
 ---
 
@@ -115,10 +127,9 @@ Results for `search` and `list` are rendered as formatted tables using `rich`.
 
 ## REST API
 
-> Stubbed in `server.py`. Full implementation in M4.
-
 | Method   | Endpoint             | Description                    |
 |----------|----------------------|--------------------------------|
+| `GET`    | `/health`            | Server health and version      |
 | `POST`   | `/store`             | Embed and store a memory       |
 | `GET`    | `/search?q=...&k=5`  | Semantic search over memories  |
 | `DELETE` | `/forget/{id}`       | Hard-delete a memory by ID     |
@@ -127,7 +138,30 @@ Results for `search` and `list` are rendered as formatted tables using `rich`.
 Start the server:
 
 ```bash
+recall serve --port 8000
+# or
 uvicorn agent_recall.server:app --reload
+```
+
+Example requests (see `examples/api.sh` for the full cheatsheet):
+
+```bash
+# Health
+curl http://localhost:8000/health
+
+# Store
+curl -X POST http://localhost:8000/store \
+  -H "Content-Type: application/json" \
+  -d '{"text": "The sky is blue", "metadata": {"source": "observation"}}'
+
+# Search
+curl "http://localhost:8000/search?q=sky&k=3"
+
+# Forget
+curl -X DELETE http://localhost:8000/forget/<memory-id>
+
+# Wipe all
+curl -X DELETE http://localhost:8000/wipe
 ```
 
 ---
@@ -146,9 +180,11 @@ src/agent_recall/
 tests/
 ├── test_placeholder.py   # version smoke test
 ├── test_core.py          # unit tests for M2 (offline TF-IDF backend)
-└── test_cli.py           # CLI tests for M3 (CliRunner, offline TF-IDF)
+├── test_cli.py           # CLI tests for M3 (CliRunner, offline TF-IDF)
+└── test_server.py        # REST server tests for M4 (httpx ASGI transport)
 
-examples/                 # agent integration demos       (M5)
+examples/
+└── api.sh                # curl cheatsheet for every REST endpoint (M4)
 ```
 
 Storage: a single `memories.db` SQLite file in the working directory. Each row holds the raw text, a JSON blob for optional metadata, and the embedding vector serialised as a binary blob. At query time, all vectors are loaded into NumPy and ranked by cosine similarity; no approximate-nearest-neighbour index is required at the scale this library targets.
@@ -186,7 +222,7 @@ pip install -e ".[dev]"
 | M1        | Scaffold + README                        | Done    |
 | M2        | SQLite storage + embedding backends      | Done    |
 | M3        | Click CLI                                | Done    |
-| M4        | FastAPI REST server                      | Planned |
+| M4        | FastAPI REST server                      | Done    |
 | M5        | Claude agent example                     | Planned |
 | M6        | Benchmarks + packaging                   | Planned |
 
