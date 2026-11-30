@@ -33,7 +33,7 @@ Memories survive process restarts and are queryable in milliseconds using cosine
 
 ---
 
-## What works (M1 + M2)
+## What works (M1 + M2 + M3)
 
 The package is installable via `pip install -e ".[dev]"` and the core memory operations are fully functional.
 
@@ -53,6 +53,16 @@ The package is installable via `pip install -e ".[dev]"` and the core memory ope
 - **`forget(memory_id)`** — hard-deletes a single memory by UUID.
 - **`wipe()`** — clears all memories from the database.
 - **Unit tests** — `tests/test_core.py` covers all four public functions using the offline TF-IDF backend (no API key required).
+
+**M3 — Click CLI**
+
+- **`recall store <text> [--tag KEY=VALUE]`** — embeds and stores a snippet; prints the assigned UUID. Tags are repeatable `key=value` pairs stored as metadata.
+- **`recall search <query> [--top-k N]`** — semantic search; results rendered as a `rich` table with rank, ID, score, text, and tags columns.
+- **`recall list [--limit N]`** — lists stored memories most-recent-first as a `rich` table.
+- **`recall forget <id>`** — hard-deletes a memory by UUID with a confirmation echo.
+- **`recall wipe --confirm`** — wipes all memories; `--confirm` flag is required (Click rejects the command without it).
+- **`rich`** added as a pinned runtime dependency (`>=13.7.0`).
+- **CLI tests** — `tests/test_cli.py` covers all five commands using `click.testing.CliRunner` with the offline TF-IDF backend.
 
 ---
 
@@ -79,21 +89,27 @@ recall.wipe()
 
 ## CLI
 
-> Stubbed; wired to the `recall` entry point. Full implementation in M3.
+Install the package and use the `recall` command:
 
 ```bash
-# Store a snippet
+# Store a snippet (optional metadata tags)
 recall store "User is based in Berlin"
+recall store "User prefers dark mode" --tag source=chat --tag session=abc
 
 # Semantic search
-recall search "where does the user live?" -k 5
+recall search "where does the user live?" --top-k 5
 
-# List all memories
-recall list
+# List all memories (most recent first)
+recall list --limit 20
 
-# Delete by ID
+# Delete a specific memory by ID
 recall forget <memory-id>
+
+# Wipe ALL memories (--confirm required)
+recall wipe --confirm
 ```
+
+Results for `search` and `list` are rendered as formatted tables using `rich`.
 
 ---
 
@@ -129,7 +145,8 @@ src/agent_recall/
 
 tests/
 ├── test_placeholder.py   # version smoke test
-└── test_core.py          # unit tests for M2 (offline TF-IDF backend)
+├── test_core.py          # unit tests for M2 (offline TF-IDF backend)
+└── test_cli.py           # CLI tests for M3 (CliRunner, offline TF-IDF)
 
 examples/                 # agent integration demos       (M5)
 ```
@@ -168,7 +185,7 @@ pip install -e ".[dev]"
 |-----------|------------------------------------------|---------|
 | M1        | Scaffold + README                        | Done    |
 | M2        | SQLite storage + embedding backends      | Done    |
-| M3        | Click CLI                                | Planned |
+| M3        | Click CLI                                | Done    |
 | M4        | FastAPI REST server                      | Planned |
 | M5        | Claude agent example                     | Planned |
 | M6        | Benchmarks + packaging                   | Planned |
