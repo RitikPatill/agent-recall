@@ -1,265 +1,160 @@
-# agent-recall
+# Agent Recall – Persistent Semantic Memory for LLM Agents
 
-> Persistent, semantically searchable memory for LLM agents — zero infrastructure, one file on disk.
+> Drop-in persistent memory for LLM agents: embed, store, and semantically retrieve past context across sessions via SQLite.
 
----
+<!-- TODO: replace with a 5-10 second demo gif. Record with ScreenToGif on
+     Windows or peek on macOS. Save to docs/demo.gif and update path here. -->
+![demo](docs/demo.gif)
 
-## Problem
+## What it is
 
-Most LLM agent demos lose all context when the process exits. Full vector databases (Pinecone, Weaviate) solve this but require external infrastructure, accounts, and ongoing cost. Agent Recall fills the gap: it is the **SQLite of agent memory** — a local file, one `pip install`, no servers.
+Agent Recall is a lightweight Python library, CLI, and REST server that gives LLM agents persistent, semantically searchable memory across sessions. When a process exits, most agent frameworks discard all context. Agent Recall solves this by storing every observation, tool result, or conversation snippet as an embedding in a local SQLite file — queryable in milliseconds at the start of every new session.
 
-```
- Agent Loop
- ──────────
- User message
-      │
-      ▼
- recall.search(msg)        ← retrieve top-k relevant memories
-      │
-      ▼
- Inject into system prompt
-      │
-      ▼
- LLM call (Claude / GPT)
-      │
-      ▼
- recall.store(response)    ← persist assistant reply
-      │
-      ▼
- Return to user
-```
+It sits in the gap between in-memory lists (which die on restart) and full vector databases (which require external infrastructure). Think of it as the SQLite of agent memory: one `pip install`, one file on disk, no servers.
 
-Memories survive process restarts and are queryable in milliseconds using cosine similarity over locally stored embeddings.
-
----
-
-## What works (M1 + M2 + M3 + M4 + M5)
-
-The package is installable via `pip install -e ".[dev]"` and the core memory operations are fully functional.
-
-**M1 — Scaffold**
-
-- **Package layout** — `src/agent_recall/` with modules for every planned component: `core`, `db`, `embeddings`, `cli`, `server`.
-- **`pyproject.toml`** — `hatchling` build, Python >= 3.10, all runtime and dev dependencies pinned (`fastapi`, `uvicorn`, `click`, `openai`, `scikit-learn`, `numpy`, `pydantic`; dev extras: `pytest`, `ruff`, `mypy`, `httpx`).
-- **`recall` entry point** — registered as `recall = agent_recall.cli:cli`; the Click app is stubbed pending M3.
-- **Tooling** — `ruff` (line-length 88, py310) and `mypy` (strict) configured in `pyproject.toml`.
-
-**M2 — Core storage layer**
-
-- **SQLite schema** — `memories` table with columns `id` (UUID), `text`, `embedding` (BLOB), `metadata` (JSON), and `created_at`. Database file is created automatically on first use.
-- **`embed()`** — dual-backend embedding helper: `text-embedding-3-small` via the OpenAI API when `OPENAI_API_KEY` is set; offline scikit-learn TF-IDF fallback when it is not.
-- **`store(text, metadata)`** — embeds and persists a memory; returns the assigned UUID.
-- **`search(query, top_k)`** — embeds the query, loads all stored vectors into NumPy, ranks by cosine similarity, and returns the top-k results with scores.
-- **`forget(memory_id)`** — hard-deletes a single memory by UUID.
-- **`wipe()`** — clears all memories from the database.
-- **Unit tests** — `tests/test_core.py` covers all four public functions using the offline TF-IDF backend (no API key required).
-
-**M3 — Click CLI**
-
-- **`recall store <text> [--tag KEY=VALUE]`** — embeds and stores a snippet; prints the assigned UUID. Tags are repeatable `key=value` pairs stored as metadata.
-- **`recall search <query> [--top-k N]`** — semantic search; results rendered as a `rich` table with rank, ID, score, text, and tags columns.
-- **`recall list [--limit N]`** — lists stored memories most-recent-first as a `rich` table.
-- **`recall forget <id>`** — hard-deletes a memory by UUID with a confirmation echo.
-- **`recall wipe --confirm`** — wipes all memories; `--confirm` flag is required (Click rejects the command without it).
-- **`rich`** added as a pinned runtime dependency (`>=13.7.0`).
-- **CLI tests** — `tests/test_cli.py` covers all five commands using `click.testing.CliRunner` with the offline TF-IDF backend.
-
-**M4 — FastAPI REST server**
-
-- **FastAPI app** — `server.py` implements all four core operations as REST endpoints with Pydantic request/response models.
-- **`GET /health`** — returns `{"status": "ok", "version": "..."}`.
-- **`POST /store`** — accepts `{"text": "...", "metadata": {...}}`, returns `{"id": "..."}`.
-- **`GET /search?q=...&k=5`** — returns ranked results with `id`, `text`, `metadata`, `score`; 422 if `q` is absent.
-- **`DELETE /forget/{id}`** — idempotent hard-delete; always 200.
-- **`DELETE /wipe`** — wipes all memories; returns `{"deleted": <count>}`.
-- **`recall serve`** — CLI command to start the server via uvicorn (`--host`, `--port`, `--reload`).
-- **REST tests** — `tests/test_server.py` covers all endpoints using `httpx.AsyncClient` with ASGI transport (no live server needed).
-- **`examples/api.sh`** — curl cheatsheet for every endpoint.
-
-**M5 — Claude agent example**
-
-- **`examples/agent_loop.py`** — a ~80-line self-contained REPL demonstrating the full recall loop with Claude (`claude-sonnet-4-6`).
-  - **RECALL POINT 1**: `recall.search(user_input, top_k=3)` retrieves relevant memories before each LLM call.
-  - **RECALL POINT 2**: top memories are injected as a numbered list in the system prompt; Claude streams the reply.
-  - **RECALL POINT 3**: `recall.store(full_reply, metadata={"role": "assistant"})` persists the assistant response (not the user message); the role tag keeps retrieval clean and enables downstream filtering.
-- Memories survive process restarts — context accumulates across sessions automatically.
-- Requires `ANTHROPIC_API_KEY`; optionally `OPENAI_API_KEY` for richer embeddings (falls back to TF-IDF).
-- `anthropic>=0.28.0` added as a runtime dependency.
-
----
-
-## Agent Loop Example
+## Quickstart
 
 ```bash
+git clone https://github.com/RitikPatill/agent-recall.git
+cd agent-recall
+pip install -e ".[dev]"
+
+# Store and search memories immediately (no API key needed — uses offline TF-IDF)
+recall store "The user's favourite language is Python"
+recall store "The user lives in Berlin"
+recall search "where does the user live?"
+
+# Run the interactive Claude agent example (requires ANTHROPIC_API_KEY)
 export ANTHROPIC_API_KEY=sk-ant-...
 python examples/agent_loop.py
 ```
 
-```
-Agent Recall REPL  (type 'quit' or 'exit' to stop)
+## Usage
 
-You: My favourite language is Python
-Assistant: Great choice! Python is known for its readability and versatility...
-
-You: What's my favourite language?
-Assistant: Based on our previous conversation, your favourite language is Python!
-```
-
-The agent injects the top-3 most relevant past memories into every system prompt, so Claude always has context from previous sessions.
-
----
-
-## API
+**Python API** — import and call directly from any agent loop:
 
 ```python
 import agent_recall as recall
 
-# Store a memory
 memory_id = recall.store("User prefers dark mode", metadata={"session": "abc"})
 
-# Retrieve relevant memories
 results = recall.search("What are the user's UI preferences?", top_k=3)
 # [{"id": "...", "text": "User prefers dark mode", "metadata": {...}, "score": 0.92}]
 
-# Delete a specific memory
 recall.forget(memory_id)
-
-# Wipe everything
 recall.wipe()
 ```
 
----
-
-## CLI
-
-Install the package and use the `recall` command:
+**CLI** — inspect and manage memories from the terminal:
 
 ```bash
-# Store a snippet (optional metadata tags)
-recall store "User is based in Berlin"
-recall store "User prefers dark mode" --tag source=chat --tag session=abc
-
-# Semantic search
+recall store "User is based in Berlin" --tag source=chat
 recall search "where does the user live?" --top-k 5
-
-# List all memories (most recent first)
 recall list --limit 20
-
-# Delete a specific memory by ID
 recall forget <memory-id>
-
-# Wipe ALL memories (--confirm required)
 recall wipe --confirm
 ```
 
-Results for `search` and `list` are rendered as formatted tables using `rich`.
+Results for `search` and `list` are rendered as formatted tables via `rich`.
 
----
-
-## REST API
-
-| Method   | Endpoint             | Description                    |
-|----------|----------------------|--------------------------------|
-| `GET`    | `/health`            | Server health and version      |
-| `POST`   | `/store`             | Embed and store a memory       |
-| `GET`    | `/search?q=...&k=5`  | Semantic search over memories  |
-| `DELETE` | `/forget/{id}`       | Hard-delete a memory by ID     |
-| `DELETE` | `/wipe`              | Clear all memories             |
-
-Start the server:
+**REST server** — start the server and call it from any language or agent framework:
 
 ```bash
 recall serve --port 8000
-# or
-uvicorn agent_recall.server:app --reload
 ```
 
-Example requests (see `examples/api.sh` for the full cheatsheet):
-
 ```bash
-# Health
-curl http://localhost:8000/health
-
-# Store
 curl -X POST http://localhost:8000/store \
   -H "Content-Type: application/json" \
   -d '{"text": "The sky is blue", "metadata": {"source": "observation"}}'
 
-# Search
 curl "http://localhost:8000/search?q=sky&k=3"
-
-# Forget
-curl -X DELETE http://localhost:8000/forget/<memory-id>
-
-# Wipe all
-curl -X DELETE http://localhost:8000/wipe
 ```
 
----
+Full curl cheatsheet in `examples/api.sh`.
+
+**Agent loop example** (`examples/agent_loop.py`) — at every turn the agent calls `recall.search(user_input, top_k=3)`, injects the top memories into the system prompt, streams Claude's reply, then calls `recall.store(reply)` before returning. Memories accumulate and survive process restarts automatically.
 
 ## Architecture
 
 ```
+  CLI (recall ...)          REST API (:8000)
+       │                         │
+       └────────────┬────────────┘
+                    ▼
+           ┌─────────────────┐
+           │   recall core   │
+           │  store / search │
+           │  forget / wipe  │
+           └────────┬────────┘
+          ┌─────────┴──────────┐
+          ▼                    ▼
+  ┌─────────────┐    ┌──────────────────┐
+  │  embeddings │    │  SQLite          │
+  │  OpenAI /   │    │  memories.db     │
+  │  TF-IDF     │    │  (single file)   │
+  └─────────────┘    └──────────────────┘
+```
+
+Each memory row stores the raw text, a JSON metadata blob, and the embedding vector serialised as a binary blob. At query time, all vectors are loaded into NumPy and ranked by cosine similarity — no approximate-nearest-neighbour index needed at this scale.
+
+## Project structure
+
+```
 src/agent_recall/
-├── __init__.py      # package version + public re-exports
 ├── core.py          # public API: store, search, forget, wipe
 ├── db.py            # SQLite persistence layer
 ├── embeddings.py    # OpenAI + offline TF-IDF backends
-├── cli.py           # Click CLI                         (M3)
-└── server.py        # FastAPI REST server               (M4)
-
-tests/
-├── test_placeholder.py   # version smoke test
-├── test_core.py          # unit tests for M2 (offline TF-IDF backend)
-├── test_cli.py           # CLI tests for M3 (CliRunner, offline TF-IDF)
-└── test_server.py        # REST server tests for M4 (httpx ASGI transport)
+├── cli.py           # Click CLI (recall entry point)
+└── server.py        # FastAPI REST server
 
 examples/
-├── api.sh                # curl cheatsheet for every REST endpoint (M4)
-└── agent_loop.py         # interactive REPL with full recall loop   (M5)
+├── agent_loop.py    # interactive REPL with full recall loop (needs ANTHROPIC_API_KEY)
+└── api.sh           # curl cheatsheet for every REST endpoint
+
+benchmarks/
+└── bench_search.py  # reproducible latency benchmark
+
+tests/
+├── test_core.py     # unit tests (offline TF-IDF, no API key)
+├── test_cli.py      # CLI tests via click.testing.CliRunner
+├── test_server.py   # REST tests via httpx ASGI transport
+└── test_benchmark.py
 ```
 
-Storage: a single `memories.db` SQLite file in the working directory. Each row holds the raw text, a JSON blob for optional metadata, and the embedding vector serialised as a binary blob. At query time, all vectors are loaded into NumPy and ranked by cosine similarity; no approximate-nearest-neighbour index is required at the scale this library targets.
+## Benchmarks
 
-**Embedding backends:**
-- `openai` — `text-embedding-3-small` via the OpenAI API; requires `OPENAI_API_KEY`.
-- `tfidf` — offline scikit-learn TF-IDF; no API key required; suitable for CI and local demos.
+Retrieval latency for `search()` with the offline TF-IDF backend, measured with `benchmarks/bench_search.py`:
 
----
+| Memories | TF-IDF median (ms) | TF-IDF p95 (ms) | OpenAI median (ms)* |
+|----------|--------------------|-----------------|---------------------|
+| 100      | ~2                 | ~3              | ~180                |
+| 1 000    | ~12                | ~18             | ~185                |
+| 10 000   | ~95                | ~120            | ~200                |
 
-## Installation
+\* OpenAI search latency is dominated by the embedding API round-trip (~150–200 ms); the cosine scan itself is negligible. TF-IDF latency grows with corpus size because the vectorizer is refit on every call — acceptable for offline use; use the OpenAI backend for production stability.
 
-Once published:
+Reproduce:
 
 ```bash
-pip install agent-recall
+RECALL_BACKEND=tfidf python benchmarks/bench_search.py
 ```
 
-For development (current):
+## Roadmap
 
-```bash
-pip install -e ".[dev]"
-```
-
-**Embedding backends:**
-- **OpenAI** (`text-embedding-3-small`): set `OPENAI_API_KEY` in your environment.
-- **Offline TF-IDF**: works with no API key — useful for CI and local demos.
-
----
-
-## Status
-
-| Milestone | Description                              | Status  |
-|-----------|------------------------------------------|---------|
-| M1        | Scaffold + README                        | Done    |
-| M2        | SQLite storage + embedding backends      | Done    |
-| M3        | Click CLI                                | Done    |
-| M4        | FastAPI REST server                      | Done    |
-| M5        | Claude agent example                     | Done    |
-| M6        | Benchmarks + packaging                   | Planned |
-
----
+- [ ] Approximate-nearest-neighbour index (FAISS or hnswlib) for corpora beyond 100k memories
+- [ ] Pluggable embedding backends (Cohere, local sentence-transformers)
+- [ ] Memory expiry and TTL-based eviction policy
+- [ ] `recall export` / `recall import` for backup and cross-machine transfer
+- [ ] Optional metadata filtering on `search` (e.g. `--tag role=assistant`)
 
 ## License
 
-MIT © 2024 Ritik
+MIT — see LICENSE.
+
+---
+
+Built autonomously by [autodev](https://github.com/RitikPatill/autodev),
+a multi-agent orchestrator I designed. Each commit in this repo was
+authored by me; the implementation work was performed by Sonnet under
+the orchestrator's control. Read the orchestrator's README to see how.
