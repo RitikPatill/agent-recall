@@ -1,5 +1,9 @@
 # Agent Recall – Persistent Semantic Memory for LLM Agents
 
+
+> **Video walkthrough:** https://youtu.be/IG8WXs7xI-c
+> **60-second overview:** https://youtu.be/7A20R_zb2Dw
+
 > Drop-in persistent memory for LLM agents: embed, store, and semantically retrieve past context across sessions via SQLite.
 
 <!-- TODO: replace with a 5-10 second demo gif. Record with ScreenToGif on
